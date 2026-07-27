@@ -1,0 +1,4 @@
+# MCP-Client fuer den Unusual Whales Server.
+# Telegram wird bewusst ueber urllib aus der Standardbibliothek angesprochen,
+# damit keine weitere HTTP-Abhaengigkeit noetig ist.
+mcp>=1.9
