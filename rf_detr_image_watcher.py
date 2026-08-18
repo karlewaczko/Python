@@ -31,10 +31,21 @@ WICHTIG:
 Der vorhandene Checkpoint wurde mit dem alten "Large"-Modell trainiert
 (hidden_dim=384, DINOv2-Base-Encoder, patch_size=14). Diese Architektur
 entspricht in aktuellen rfdetr-Versionen ausschließlich der Klasse
-RFDETRLargeDeprecated, NICHT dem generischen RFDETR.from_checkpoint(...)
-und auch nicht dem neuen RFDETRLarge (hidden_dim=256, kleinerer Encoder).
-Deshalb wird der Checkpoint explizit mit
-RFDETRLargeDeprecated.from_checkpoint(..., patch_size=14) geladen.
+RFDETRLargeDeprecated.
+
+RFDETRLargeDeprecated.from_checkpoint(...) und das generische
+RFDETR.from_checkpoint(...) funktionieren dafür NICHT: from_checkpoint(...)
+ist ein classmethod, das die Modellklasse (hidden_dim/Encoder) immer selbst
+anhand der Checkpoint-Metadaten (model_name / pretrain_weights / Dateiname)
+neu errät – unabhängig davon, auf welcher Klasse man from_checkpoint
+aufruft. Ohne passende Metadaten errät es für diesen Checkpoint fälschlich
+das neue, inkompatible RFDETRLarge (hidden_dim=256, kleinerer Encoder).
+
+Deshalb wird RFDETRLargeDeprecated DIREKT instanziiert:
+RFDETRLargeDeprecated(pretrain_weights=str(MODEL_PATH),
+trust_checkpoint=True, patch_size=14). Das erzwingt die korrekte
+Architektur, und num_classes wird beim Laden automatisch aus dem
+Checkpoint übernommen.
 """
 
 from __future__ import annotations
@@ -403,24 +414,33 @@ class ImageHandler(
                 # ---------------------------------------------------------
                 # RF-DETR CHECKPOINT LADEN
                 #
+                # WICHTIG: RFDETRLargeDeprecated wird DIREKT instanziiert,
+                # NICHT über RFDETRLargeDeprecated.from_checkpoint(...) oder
+                # das generische RFDETR.from_checkpoint(...)!
+                #
+                # from_checkpoint(...) ist ein classmethod, das die
+                # Modellklasse (hidden_dim/Encoder) IMMER selbst anhand der
+                # Checkpoint-Metadaten (model_name / pretrain_weights /
+                # Dateiname) neu errät – unabhängig davon, auf welcher
+                # Klasse man from_checkpoint aufruft. Für diesen Checkpoint
+                # (ohne passende Metadaten) errät es fälschlich das neue,
+                # inkompatible RFDETRLarge (hidden_dim=256, kleinerer
+                # Encoder) statt des alten Large-Modells, mit dem dieser
+                # Checkpoint trainiert wurde (hidden_dim=384,
+                # DINOv2-Base-Encoder) – das führt zu Size-Mismatch-Fehlern.
+                #
+                # Direktes Instanziieren von RFDETRLargeDeprecated(...)
+                # erzwingt dagegen die korrekte Architektur (hidden_dim=384,
+                # DINOv2-Base-Encoder, patch_size=14) und lädt die
+                # Checkpoint-Gewichte über pretrain_weights=... . num_classes
+                # wird dabei automatisch aus dem Checkpoint übernommen.
+                #
                 # trust_checkpoint=True:
                 # nötig für den älteren vertrauenswürdigen Checkpoint
-                #
-                # patch_size=14:
-                # Checkpoint wurde mit Patch Size 14 trainiert
-                #
-                # RFDETRLargeDeprecated (nicht das generische RFDETR!):
-                # Der Checkpoint stammt vom alten "Large"-Modell
-                # (hidden_dim=384, DINOv2-Base-Encoder). Das generische
-                # RFDETR.from_checkpoint(...) würde die Modellklasse anhand
-                # des Checkpoints/Dateinamens automatisch erraten und dabei
-                # fälschlich das neue, inkompatible RFDETRLarge
-                # (hidden_dim=256) wählen, was zu Size-Mismatch-Fehlern beim
-                # Laden der Gewichte führt.
                 # ---------------------------------------------------------
 
-                self.model = RFDETRLargeDeprecated.from_checkpoint(
-                    str(MODEL_PATH),
+                self.model = RFDETRLargeDeprecated(
+                    pretrain_weights=str(MODEL_PATH),
                     trust_checkpoint=True,
                     patch_size=PATCH_SIZE
                 )
