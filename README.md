@@ -23,7 +23,36 @@ so, dass moeglichst wenig Zeit im Auto verloren geht.
 
 ## Schnellstart
 
+Zuerst das Repository holen - die Befehle laufen immer **im Projektordner**,
+nicht im Benutzerverzeichnis.
+
+**Windows (Eingabeaufforderung)**
+
+```bat
+git clone https://github.com/karlewaczko/Python.git plentytour
+cd plentytour
+git checkout claude/portatour-tool-nachbau-g7v7yq
+
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m plentytour.cli demo
+python -m plentytour.cli serve
+```
+
+Kein Git installiert? Auf GitHub im Branch `claude/portatour-tool-nachbau-g7v7yq`
+ueber *Code → Download ZIP* herunterladen, entpacken und in den entpackten Ordner
+wechseln. In der Eingabeaufforderung keine `#`-Kommentare mitkopieren - `cmd`
+kennt sie nicht und reicht sie als Argumente an das Programm weiter.
+
+**Linux / macOS**
+
 ```bash
+git clone https://github.com/karlewaczko/Python.git plentytour
+cd plentytour
+git checkout claude/portatour-tool-nachbau-g7v7yq
+
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -31,6 +60,9 @@ python -m plentytour.cli demo            # 90 Demokunden + Fixtermine anlegen
 python -m plentytour.cli plan --days 10  # Tourenplan in der Konsole
 python -m plentytour.cli serve           # Weboberflaeche auf http://127.0.0.1:8000
 ```
+
+`serve` laeuft, bis man es mit Strg+C beendet; die Oberflaeche oeffnet man im
+Browser unter http://127.0.0.1:8000.
 
 Ohne Demodaten: eigene Kundenliste importieren (`sample_data/kunden_beispiel.csv`
 zeigt das Format), Startadresse unter *Einstellungen* eintragen, *Route berechnen*.
