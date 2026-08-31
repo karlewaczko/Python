@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from ..db import db_dependency
 from ..geo.geocode import Geocoder
 from ..geo.matrix import haversine_km
-from ..models import Appointment, Customer, Plan, Visit
+from ..geo.providers import PROVIDERS, build_provider, check_provider
+from ..models import Appointment, Customer, Plan, PlanDay, Visit
 from ..planning.planner import PlanOptions
 from ..planning.scoring import ScoreContext, customer_score
 from ..services import exporter, importer, plan_service
@@ -321,6 +322,44 @@ def get_plan(plan_id: int, session: Session = Depends(db_dependency)):
     if plan is None:
         raise HTTPException(404, "Plan nicht gefunden")
     return {"plan": plan_service.plan_to_dict(session, plan)}
+
+
+@router.get("/plan/{plan_id}/days/{day_id}/geometry")
+def plan_day_geometry(plan_id: int, day_id: int, session: Session = Depends(db_dependency)):
+    """Strassenverlauf eines Tages fuer die Karte (Fallback: direkte Verbindung)."""
+    day = session.get(PlanDay, day_id)
+    if day is None or day.plan_id != plan_id:
+        raise HTTPException(404, "Tag nicht gefunden")
+    data = plan_service.day_geometry(session, day)
+    session.commit()
+    return data
+
+
+@router.get("/routing/status")
+def routing_status(session: Session = Depends(db_dependency)):
+    data = plan_service.routing_status(session)
+    session.commit()
+    return data
+
+
+@router.post("/routing/test")
+def routing_test(
+    provider: str = Query("", description="osrm, ors oder leer fuer die gespeicherte Einstellung"),
+    url: str = "",
+    api_key: str = "",
+    session: Session = Depends(db_dependency),
+):
+    """Verbindungstest gegen den Routing-Dienst, ohne etwas zu speichern."""
+    rep = plan_service.ensure_rep(session)
+    kind = provider or rep.routing_provider
+    if kind and kind not in PROVIDERS:
+        raise HTTPException(400, f"Unbekannter Dienst: {kind}")
+    try:
+        service = build_provider(kind, url or rep.routing_url, api_key or rep.routing_api_key)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    session.commit()
+    return check_provider(service)
 
 
 @router.get("/plan/{plan_id}/export.csv", response_class=PlainTextResponse)

@@ -64,6 +64,11 @@ class Rep(Base):
     planning_horizon_days: Mapped[int] = mapped_column(Integer, default=10)
 
     # Steuerung der Zielfunktion
+    # Routing-Dienst: "" = Schaetzung, "osrm" oder "ors"
+    routing_provider: Mapped[str] = mapped_column(String(20), default="")
+    routing_url: Mapped[str] = mapped_column(String(300), default="")
+    routing_api_key: Mapped[str] = mapped_column(String(200), default="")
+
     urgency_weight: Mapped[float] = mapped_column(Float, default=1.0)
     potential_weight: Mapped[float] = mapped_column(Float, default=1.0)
     earliness_penalty: Mapped[float] = mapped_column(Float, default=0.6)
@@ -221,6 +226,8 @@ class PlanDay(Base):
     work_minutes: Mapped[int] = mapped_column(Integer, default=0)
     visit_count: Mapped[int] = mapped_column(Integer, default=0)
     score: Mapped[float] = mapped_column(Float, default=0.0)
+    # Streckenverlauf [[lat, lon], ...] vom Routing-Dienst, leer = Luftlinie
+    geometry: Mapped[list] = mapped_column(JSON, default=list)
 
     plan: Mapped[Plan] = relationship(back_populates="days")
     stops: Mapped[list["PlanStop"]] = relationship(

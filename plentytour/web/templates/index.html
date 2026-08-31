@@ -78,6 +78,21 @@
           <label>Start lat <input name="start_lat" type="number" step="any"></label>
           <label>Start lon <input name="start_lon" type="number" step="any"></label>
         </div>
+        <h3>Fahrzeiten / Routing</h3>
+        <label>Dienst
+          <select name="routing_provider">
+            <option value="">Schaetzung (Luftlinie x Umwegfaktor)</option>
+            <option value="osrm">OSRM (selbst gehostet)</option>
+            <option value="ors">OpenRouteService (API-Key)</option>
+          </select>
+        </label>
+        <label>URL <input name="routing_url" placeholder="http://localhost:5000"></label>
+        <label>API-Key (nur OpenRouteService) <input name="routing_api_key"></label>
+        <div class="toolbar">
+          <button type="button" id="btn-routing-test">Verbindung testen</button>
+          <span id="routing-test-result" class="small"></span>
+        </div>
+
         <h3>Arbeitszeiten</h3>
         <div id="workhours"></div>
         <div class="row">

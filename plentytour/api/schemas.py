@@ -119,6 +119,9 @@ class RepIn(BaseModel):
     end_lat: float | None = None
     end_lon: float | None = None
     work_hours: dict[str, Any] | None = None
+    routing_provider: str | None = None
+    routing_url: str | None = None
+    routing_api_key: str | None = None
     break_start: str | None = None
     break_minutes: int | None = None
     max_drive_minutes_per_day: int | None = None
@@ -144,6 +147,9 @@ class RepOut(BaseModel):
     end_lat: float | None
     end_lon: float | None
     work_hours: dict[str, Any]
+    routing_provider: str
+    routing_url: str
+    routing_api_key: str
     break_start: str
     break_minutes: int
     max_drive_minutes_per_day: int

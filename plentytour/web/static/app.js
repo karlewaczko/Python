@@ -7,11 +7,13 @@ const ROUTE_COLORS = ["#1f6feb", "#c2410c", "#0f766e", "#7c3aed", "#b91c1c", "#0
 
 const state = {
   settings: null,
+  routing: null,
   customers: [],
   plan: null,
   activeDay: 0,
   markers: new Map(),
   routeLayer: null,
+  routeToken: 0,
   customerLayer: null,
   map: null,
 };
@@ -104,16 +106,32 @@ function drawCustomers() {
   }
 }
 
-function drawRoute(dayIndex) {
+async function drawRoute(dayIndex) {
   if (!state.map) return;
+  // Mehrfachaufrufe (Plan gerendert + Tag aufgeklappt) duerfen sich nicht ueberlagern
+  const token = ++state.routeToken;
   state.routeLayer.clearLayers();
   if (!state.plan || !state.plan.days[dayIndex]) return;
   const day = state.plan.days[dayIndex];
-  const points = day.stops.filter((s) => s.lat !== null).map((s) => [s.lat, s.lon]);
-  if (points.length < 2) return;
+  const stops = day.stops.filter((s) => s.lat !== null);
+  if (stops.length < 2) return;
   const color = ROUTE_COLORS[dayIndex % ROUTE_COLORS.length];
-  L.polyline(points, { color, weight: 3, opacity: 0.85 }).addTo(state.routeLayer);
-  day.stops.filter((s) => s.lat !== null).forEach((stop, index) => {
+  const direct = stops.map((s) => [s.lat, s.lon]);
+
+  // Zuerst die direkte Verbindung zeichnen, damit sofort etwas zu sehen ist,
+  // danach - falls ein Routing-Dienst da ist - durch den Strassenverlauf ersetzen.
+  let line = L.polyline(direct, { color, weight: 3, opacity: 0.5, dashArray: "6 6" }).addTo(state.routeLayer);
+  try {
+    const geo = await api(`/api/plan/${state.plan.id}/days/${day.id}/geometry`);
+    if (token !== state.routeToken) return;   // inzwischen anderer Tag gewaehlt
+    if (geo.source === "route" && geo.coordinates.length > 1) {
+      state.routeLayer.removeLayer(line);
+      line = L.polyline(geo.coordinates, { color, weight: 4, opacity: 0.85 }).addTo(state.routeLayer);
+    }
+  } catch (_) { /* Karte bleibt bei der direkten Verbindung */ }
+  if (token !== state.routeToken) return;
+
+  stops.forEach((stop, index) => {
     L.marker([stop.lat, stop.lon], {
       icon: L.divIcon({
         className: "",
@@ -124,7 +142,7 @@ function drawRoute(dayIndex) {
     }).bindPopup(`<b>${stop.label}</b><br>${stop.arrival}-${stop.departure}<br>${stop.address || ""}`)
       .addTo(state.routeLayer);
   });
-  state.map.fitBounds(L.polyline(points).getBounds(), { padding: [30, 30] });
+  state.map.fitBounds(line.getBounds(), { padding: [30, 30] });
 }
 
 /* --------------------------------------------------------------- Tourenplan */
@@ -143,11 +161,15 @@ function renderPlan(data, unplanned) {
   ics.href = `/api/plan/${data.id}/export.ics`; ics.hidden = false;
 
   const stats = data.stats || {};
+  const routing = state.routing || {};
+  const source = routing.configured
+    ? `Fahrzeiten via ${routing.provider.toUpperCase()}`
+    : "Fahrzeiten geschaetzt (kein Routing-Dienst)";
   document.getElementById("plan-stats").textContent =
     `${stats.visits || 0} Besuche an ${stats.days || 0} Tagen · ` +
     `${hours(stats.drive_minutes)} Fahrt (${stats.drive_km || 0} km) · ` +
     `Fahrtanteil ${Math.round((stats.drive_share || 0) * 100)} % · ` +
-    `Ø ${stats.avg_visits_per_day || 0} Besuche/Tag`;
+    `Ø ${stats.avg_visits_per_day || 0} Besuche/Tag · ${source}`;
 
   data.days.forEach((day, index) => {
     const box = el("details", { class: "day", open: index === 0 ? "" : null });
@@ -417,6 +439,7 @@ async function loadSettings() {
   for (const [key, value] of Object.entries(state.settings)) {
     if (form.elements[key] && typeof value !== "object") form.elements[key].value = value ?? "";
   }
+  form.elements.routing_provider.value = state.settings.routing_provider || "";
   form.elements.holidays.value = (state.settings.holidays || []).join(", ");
   renderWorkHours(state.settings.work_hours);
   if (state.settings.start_lat && state.map) {
@@ -431,7 +454,10 @@ async function saveSettings(event) {
   const numeric = ["start_lat", "start_lon", "break_minutes", "max_drive_minutes_per_day",
     "max_work_minutes_per_day", "default_visit_minutes", "planning_horizon_days",
     "urgency_weight", "potential_weight", "earliness_penalty"];
-  for (const field of ["name", "start_address", "break_start"]) payload[field] = form.elements[field].value;
+  for (const field of ["name", "start_address", "break_start", "routing_provider",
+                       "routing_url", "routing_api_key"]) {
+    payload[field] = form.elements[field].value;
+  }
   for (const field of numeric) {
     const raw = form.elements[field].value;
     if (raw !== "") payload[field] = Number(raw);
@@ -439,10 +465,18 @@ async function saveSettings(event) {
   payload.holidays = form.elements.holidays.value.split(",").map((s) => s.trim()).filter(Boolean);
   await api("/api/settings", { method: "PUT", body: payload });
   toast("Einstellungen gespeichert");
-  loadSettings();
+  await Promise.all([loadSettings(), loadRouting()]);
 }
 
 /* --------------------------------------------------------------- Kennzahlen */
+async function loadRouting() {
+  try {
+    state.routing = await api("/api/routing/status");
+  } catch (_) {
+    state.routing = null;
+  }
+}
+
 async function loadStats() {
   const data = await api("/api/stats");
   const c = data.customers;
@@ -502,6 +536,24 @@ async function boot() {
     toast(`${info.created} neu, ${info.updated} aktualisiert, ${info.skipped} uebersprungen`);
     loadCustomers(); loadStats();
   });
+  document.getElementById("btn-routing-test").addEventListener("click", async () => {
+    const form = document.getElementById("settings-form");
+    const box = document.getElementById("routing-test-result");
+    box.textContent = "teste …";
+    const query = new URLSearchParams({
+      provider: form.elements.routing_provider.value,
+      url: form.elements.routing_url.value,
+      api_key: form.elements.routing_api_key.value,
+    });
+    try {
+      const result = await api(`/api/routing/test?${query}`, { method: "POST" });
+      box.textContent = (result.ok ? "OK - " : "Fehlgeschlagen: ") + result.message;
+      box.style.color = result.ok ? "var(--c)" : "var(--a)";
+    } catch (error) {
+      box.textContent = "Fehler: " + error.message;
+      box.style.color = "var(--a)";
+    }
+  });
   document.getElementById("btn-terr").addEventListener("click", async () => {
     const count = Number(document.getElementById("terr-count").value) || 3;
     const apply = document.getElementById("terr-apply").checked;
@@ -515,7 +567,7 @@ async function boot() {
     if (apply) loadCustomers();
   });
 
-  await Promise.all([loadSettings(), loadCustomers(), loadStats()]);
+  await Promise.all([loadSettings(), loadCustomers(), loadStats(), loadRouting()]);
   try {
     const current = await api("/api/plan");
     if (current.plan) renderPlan(current.plan, []);

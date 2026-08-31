@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import settings
@@ -38,7 +38,41 @@ def get_engine():
 
 
 def init_db() -> None:
-    Base.metadata.create_all(get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    migrate(engine)
+
+
+# Spalten, die spaeter dazugekommen sind: bestehende Datenbanken nachziehen,
+# damit ein Update nicht bedeutet, plentytour.db wegzuwerfen.
+_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "reps": {
+        "routing_provider": "VARCHAR(20) DEFAULT ''",
+        "routing_url": "VARCHAR(300) DEFAULT ''",
+        "routing_api_key": "VARCHAR(200) DEFAULT ''",
+    },
+    "plan_days": {"geometry": "JSON"},
+}
+
+
+def migrate(engine=None) -> list[str]:
+    """Fehlende Spalten ergaenzen (nur SQLite). Gibt die Aenderungen zurueck."""
+    engine = engine or get_engine()
+    if not engine.url.drivername.startswith("sqlite"):
+        return []
+    inspector = inspect(engine)
+    applied: list[str] = []
+    with engine.begin() as connection:
+        for table, columns in _ADDED_COLUMNS.items():
+            if not inspector.has_table(table):
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table)}
+            for name, definition in columns.items():
+                if name in existing:
+                    continue
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))
+                applied.append(f"{table}.{name}")
+    return applied
 
 
 def reset_engine(db_url: str | None = None) -> None:

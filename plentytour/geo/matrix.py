@@ -1,10 +1,10 @@
 """Fahrzeit-/Distanzmatrix.
 
-Primaerquelle ist ein OSRM-kompatibler Routing-Service (``PT_OSRM_URL``,
-benoetigt das optionale Paket ``requests``).
-Ohne Service wird auf ein kalibriertes Luftlinienmodell mit Umwegfaktor und
-geschwindigkeitsabhaengigen Klassen zurueckgefallen, damit die Planung auch
-offline funktioniert.
+Primaerquelle ist ein echter Routing-Dienst (OSRM oder OpenRouteService, siehe
+``providers.py``). Ohne Dienst wird auf ein kalibriertes Luftlinienmodell mit
+Umwegfaktor und geschwindigkeitsabhaengigen Klassen zurueckgefallen, damit die
+Planung auch ohne Netz funktioniert - dann sind Zeiten und Kilometer aber
+Schaetzwerte.
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import TravelCache
+from .providers import build_provider
 
 Point = tuple[float, float]  # (lat, lon)
 
 EARTH_RADIUS_KM = 6371.0088
-MAX_TABLE_SIZE = 90  # Koordinaten pro OSRM-Request
 
 
 def haversine_km(a: Point, b: Point) -> float:
@@ -56,17 +56,44 @@ def _key(a: Point, b: Point) -> str:
 
 @dataclass
 class TravelProvider:
-    """Liefert Fahrzeiten zwischen Punkten, mit In-Memory- und DB-Cache."""
+    """Liefert Fahrzeiten zwischen Punkten, mit In-Memory- und DB-Cache.
+
+    ``service`` ist ein Routing-Dienst aus ``providers.py``; fehlt er oder faellt
+    er aus, wird geschaetzt. ``last_error`` haelt die letzte Dienstmeldung fest,
+    damit die Oberflaeche sagen kann, *warum* geschaetzt wurde.
+    """
 
     session: Session | None = None
-    use_service: bool | None = None
+    service: object | None = None
     _mem: dict[str, tuple[float, float]] = field(default_factory=dict)
     _dirty: dict[str, tuple[float, float, str]] = field(default_factory=dict)
     service_failed: bool = False
+    last_error: str = ""
+    estimated_pairs: int = 0
+    routed_pairs: int = 0
 
-    def __post_init__(self) -> None:
-        if self.use_service is None:
-            self.use_service = bool(settings.osrm_url) and settings.online
+    @classmethod
+    def from_settings(cls, session: Session | None = None, rep=None) -> "TravelProvider":
+        """Dienst aus den Einstellungen des Mitarbeiters bzw. der Umgebung bauen."""
+        kind = url = key = ""
+        if rep is not None:
+            kind = (rep.routing_provider or "").strip()
+            url = (rep.routing_url or "").strip()
+            key = (rep.routing_api_key or "").strip()
+        if not kind:
+            kind, url, key = settings.routing_provider, settings.osrm_url, settings.routing_api_key
+        service = build_provider(kind, url, key) if settings.online else None
+        return cls(session=session, service=service)
+
+    @property
+    def uses_service(self) -> bool:
+        return self.service is not None and not self.service_failed
+
+    @property
+    def mode(self) -> str:
+        if self.service is None:
+            return "estimate"
+        return "estimate_fallback" if self.service_failed else getattr(self.service, "name", "osrm")
 
     # ------------------------------------------------------------------ API
     def minutes(self, a: Point, b: Point) -> float:
@@ -80,18 +107,18 @@ class TravelProvider:
         if cached is not None:
             self._mem[key] = cached
             return cached
-        if self.use_service and not self.service_failed:
-            table = self._fetch_service([a, b])
+        if self.uses_service:
+            table = self._fetch_table([a, b])
             if table is not None:
                 minutes, km = table[0][1]
-                self._store(key, minutes, km, "osrm")
+                self._store(key, minutes, km, self.mode)
                 return minutes, km
         minutes, km = estimate_travel(a, b)
         self._store(key, minutes, km, "estimate")
         return minutes, km
 
     def warm(self, points: Sequence[Point]) -> None:
-        """Alle Paare vorab laden (ein Service-Request statt n^2 Einzelabfragen)."""
+        """Alle Paare vorab laden (ein Dienst-Request statt n^2 Einzelabfragen)."""
         points = list(points)
         if len(points) < 2:
             return
@@ -113,9 +140,8 @@ class TravelProvider:
         if not missing:
             return
 
-        if self.use_service and not self.service_failed:
-            if self._warm_via_service(points):
-                return
+        if self.uses_service and self._warm_via_service(points):
+            return
         for i, j in missing:
             key = _key(points[i], points[j])
             minutes, km = estimate_travel(points[i], points[j])
@@ -154,7 +180,10 @@ class TravelProvider:
     # -------------------------------------------------------------- interna
     def _store(self, key: str, minutes: float, km: float, source: str) -> None:
         self._mem[key] = (minutes, km)
-        if source != "estimate":
+        if source == "estimate":
+            self.estimated_pairs += 1
+        else:
+            self.routed_pairs += 1
             self._dirty[key] = (minutes, km, source)
 
     def _db_get(self, key: str) -> tuple[float, float] | None:
@@ -164,13 +193,14 @@ class TravelProvider:
         return (row.minutes, row.km) if row else None
 
     def _warm_via_service(self, points: Sequence[Point]) -> bool:
+        chunk = getattr(self.service, "max_points", 90)
         n = len(points)
-        for start in range(0, n, MAX_TABLE_SIZE):
-            chunk_rows = list(range(start, min(start + MAX_TABLE_SIZE, n)))
-            for cstart in range(0, n, MAX_TABLE_SIZE):
-                chunk_cols = list(range(cstart, min(cstart + MAX_TABLE_SIZE, n)))
+        for start in range(0, n, chunk):
+            chunk_rows = list(range(start, min(start + chunk, n)))
+            for cstart in range(0, n, chunk):
+                chunk_cols = list(range(cstart, min(cstart + chunk, n)))
                 idx = sorted(set(chunk_rows) | set(chunk_cols))
-                table = self._fetch_service([points[i] for i in idx])
+                table = self._fetch_table([points[i] for i in idx])
                 if table is None:
                     return False
                 pos = {orig: k for k, orig in enumerate(idx)}
@@ -179,45 +209,45 @@ class TravelProvider:
                         if i == j:
                             continue
                         minutes, km = table[pos[i]][pos[j]]
-                        self._store(_key(points[i], points[j]), minutes, km, "osrm")
+                        self._store(_key(points[i], points[j]), minutes, km, self.mode)
         return True
 
-    def _fetch_service(self, points: Sequence[Point]) -> list[list[tuple[float, float]]] | None:
+    def _fetch_table(self, points: Sequence[Point]) -> list[list[tuple[float, float]]] | None:
         try:
-            import requests  # optional: nur fuer den Routing-Service noetig
-        except ImportError:
+            durations, distances = self.service.table(points)  # type: ignore[union-attr]
+        except Exception as exc:
             self.service_failed = True
-            return None
-
-        coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
-        url = f"{settings.osrm_url}/table/v1/{settings.osrm_profile}/{coords}"
-        try:
-            resp = requests.get(
-                url,
-                params={"annotations": "duration,distance"},
-                timeout=settings.osrm_timeout,
-                headers={"User-Agent": settings.user_agent},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            durations = data["durations"]
-            distances = data.get("distances")
-        except Exception:
-            self.service_failed = True
+            self.last_error = str(exc)[:300]
             return None
 
         table: list[list[tuple[float, float]]] = []
         for i, row in enumerate(durations):
             out_row: list[tuple[float, float]] = []
-            for j, dur in enumerate(row):
-                if dur is None:
+            for j, duration in enumerate(row):
+                if duration is None:
                     minutes, km = estimate_travel(points[i], points[j])
                 else:
-                    minutes = dur / 60.0
-                    km = (distances[i][j] / 1000.0) if distances else haversine_km(points[i], points[j])
+                    minutes = duration / 60.0
+                    distance = distances[i][j] if distances else None
+                    km = (
+                        distance / 1000.0
+                        if distance is not None
+                        else haversine_km(points[i], points[j]) * settings.detour_factor
+                    )
                 out_row.append((minutes, km))
             table.append(out_row)
         return table
+
+    def geometry(self, points: Sequence[Point]) -> list[Point] | None:
+        """Tatsaechlicher Streckenverlauf fuer die Karte (None = Luftlinie)."""
+        points = [p for p in points if p is not None]
+        if not self.uses_service or len(points) < 2:
+            return None
+        try:
+            return self.service.geometry(points)  # type: ignore[union-attr]
+        except Exception as exc:
+            self.last_error = str(exc)[:300]
+            return None
 
 
 def total_route_minutes(provider: TravelProvider, route: Iterable[Point]) -> float:

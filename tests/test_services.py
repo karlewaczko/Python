@@ -21,7 +21,7 @@ def test_haversine_and_estimate_are_plausible():
 
 
 def test_travel_provider_is_symmetric_and_cached():
-    provider = TravelProvider(session=None, use_service=False)
+    provider = TravelProvider(session=None)
     first = provider.pair(WIEN, GRAZ)
     assert provider.pair(WIEN, GRAZ) == first
     assert provider.pair(GRAZ, WIEN)[1] == first[1]
@@ -29,7 +29,7 @@ def test_travel_provider_is_symmetric_and_cached():
 
 
 def test_matrix_has_zero_diagonal():
-    provider = TravelProvider(session=None, use_service=False)
+    provider = TravelProvider(session=None)
     minutes, km = provider.matrix([WIEN, GRAZ, (47.8, 13.05)])
     assert all(minutes[i][i] == 0 for i in range(3))
     assert all(km[i][i] == 0 for i in range(3))

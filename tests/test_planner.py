@@ -10,7 +10,7 @@ MONDAY = dt.date(2026, 9, 7)
 
 
 def travel() -> TravelProvider:
-    return TravelProvider(session=None, use_service=False)
+    return TravelProvider(session=None)
 
 
 def plan(rep, customers, appointments=(), **options):

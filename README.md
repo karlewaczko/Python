@@ -116,7 +116,8 @@ python tools/build_single_file.py
 | Besuchsdauer je Kunde | ja | `Customer.visit_minutes` |
 | Mindestabstand / Sperrzeitraum (nicht vor / nicht nach) | ja | `Customer.min_interval_days`, `not_before/after` |
 | Pflichtbesuche und Einmalbesuche (z. B. Neukunden, Aktionen) | ja | `must_visit`, `one_time` |
-| Echte Fahrzeiten ueber Strassennetz | ja, via OSRM | `geo/matrix.py` |
+| Echte Fahrzeiten ueber Strassennetz | ja, via OSRM oder OpenRouteService | `geo/providers.py` |
+| Tatsaechlicher Streckenverlauf auf der Karte | ja (Fallback: direkte Verbindung, gestrichelt) | `GET /api/plan/{id}/days/{id}/geometry` |
 | Karte mit ABC-Farbcodierung und Tagesroute | ja | `web/static/app.js` |
 | "Kunden in meiner Naehe" | ja | `GET /api/customers/near` |
 | Faelligkeitsliste / wer ist dran | ja | `GET /api/customers/due` |
@@ -150,31 +151,56 @@ python tools/build_single_file.py
 Alle Restriktionen sind hart: ein Plan, der eine davon verletzt, wird gar nicht
 erst erzeugt (`RoutePlanner._simulate` gibt dann `None` zurueck).
 
-## Fahrzeiten und Geocoding
+## Fahrzeiten, Routen und Geocoding
 
-Ohne Konfiguration rechnet PlentyTour mit einem kalibrierten Luftlinienmodell
-(Umwegfaktor 1,32 + geschwindigkeitsabhaengige Klassen). Das reicht zum
-Ausprobieren, fuer den Echtbetrieb sollte ein Routing-Service angebunden werden:
+Ohne Routing-Dienst rechnet PlentyTour mit einem Luftlinienmodell (Umwegfaktor
+1,32 + geschwindigkeitsabhaengige Klassen) und zeichnet auf der Karte die
+direkte Verbindung zwischen den Stopps - gestrichelt und mit dem Hinweis
+"Fahrzeiten geschaetzt" ueber der Tagesliste. Fuer den Echtbetrieb einen Dienst
+hinterlegen, dann kommen Fahrzeiten, Kilometer **und** der gezeichnete
+Streckenverlauf aus dem Strassennetz:
+
+*Einstellungen → Fahrzeiten / Routing → Dienst waehlen → Verbindung testen → Speichern*
+
+| Dienst | Aufwand | Grenzen |
+|---|---|---|
+| **OSRM, selbst gehostet** (empfohlen) | ein Docker-Container | keine, laeuft auch im Firmennetz ohne Internet |
+| **OpenRouteService** | kostenloser API-Key, keine Installation | Tages-/Minutenlimits der freien Stufe |
+| **OSRM-Demoserver** (`https://router.project-osrm.org`) | nichts | nur zum Ausprobieren - laut Betreiber nicht fuer den Produktivbetrieb |
+
+Eigener OSRM-Server (einmalig, danach nur noch Container starten):
 
 ```bash
-# eigener OSRM-Server (Docker, Oesterreich-Extrakt)
-docker run -p 5000:5000 osrm/osrm-backend osrm-routed --algorithm mld /data/austria.osrm
-export PT_OSRM_URL=http://localhost:5000
+wget https://download.geofabrik.de/europe/austria-latest.osm.pbf
+docker run -t -v "${PWD}:/data" osrm/osrm-backend osrm-extract -p /opt/car.lua /data/austria-latest.osm.pbf
+docker run -t -v "${PWD}:/data" osrm/osrm-backend osrm-partition /data/austria-latest.osrm
+docker run -t -v "${PWD}:/data" osrm/osrm-backend osrm-customize /data/austria-latest.osrm
+docker run -d -p 5000:5000 -v "${PWD}:/data" osrm/osrm-backend osrm-routed --algorithm mld /data/austria-latest.osrm
 ```
+
+Danach in den Einstellungen `osrm` mit `http://localhost:5000` eintragen - oder
+per Umgebungsvariable `PT_OSRM_URL=http://localhost:5000`.
 
 | Variable | Bedeutung | Default |
 |---|---|---|
 | `PT_DB_URL` | Datenbank (SQLite oder PostgreSQL) | `sqlite:///plentytour.db` |
-| `PT_OSRM_URL` | OSRM-kompatibler Routing-Service | leer = Schaetzmodell |
+| `PT_ROUTING_PROVIDER` | `osrm`, `ors` oder leer (Schaetzung) | leer |
+| `PT_OSRM_URL` | URL des OSRM-Servers | leer |
+| `PT_ROUTING_API_KEY` | API-Key fuer OpenRouteService | leer |
 | `PT_NOMINATIM_URL` | Geocoding-Dienst | `https://nominatim.openstreetmap.org` |
 | `PT_NOMINATIM_EMAIL` | Kontaktadresse fuer die Nominatim-Nutzungsbedingungen | leer |
 | `PT_ONLINE` | `0` schaltet alle externen Aufrufe ab | `1` |
 | `PT_DETOUR_FACTOR` | Umwegfaktor des Schaetzmodells | `1.32` |
 
-Fahrzeiten und Geocoding-Ergebnisse werden in der Datenbank zwischengespeichert
-(`travel_cache`, `geo_cache`), ein zweiter Planungslauf braucht daher keine
-externen Aufrufe mehr. Der oeffentliche Nominatim-Dienst erlaubt nur eine
-Abfrage pro Sekunde - fuer grosse Kundenstaemme besser selbst hosten.
+Die Einstellungen in der Datenbank haben Vorrang vor den Umgebungsvariablen.
+Faellt der Dienst waehrend einer Planung aus, wird geschaetzt statt abgebrochen -
+die Statistik zeigt dann `routing: estimate_fallback` samt Fehlermeldung.
+
+Fahrzeiten, Streckenverlaeufe und Geocoding-Ergebnisse werden in der Datenbank
+zwischengespeichert (`travel_cache`, `plan_days.geometry`, `geo_cache`), ein
+zweiter Lauf im selben Gebiet braucht daher kaum noch externe Aufrufe. Der
+oeffentliche Nominatim-Dienst erlaubt nur eine Abfrage pro Sekunde - fuer grosse
+Kundenstaemme besser selbst hosten.
 
 ## Kommandozeile
 
@@ -200,6 +226,8 @@ python -m plentytour.cli serve --host 0.0.0.0 --port 8000
 | `POST` | `/api/visits` | Besuch dokumentieren, Rhythmus fortschreiben |
 | `POST` | `/api/import` | CSV/XLSX-Import |
 | `POST` | `/api/territories/optimize` | Gebiete auf N Mitarbeiter aufteilen |
+| `GET` | `/api/routing/status` | womit gerechnet wird: Strassennetz oder Schaetzung |
+| `POST` | `/api/routing/test` | Verbindungstest gegen OSRM/OpenRouteService |
 
 Vollstaendige Doku unter `/docs` (OpenAPI).
 

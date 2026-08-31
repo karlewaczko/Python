@@ -25,7 +25,12 @@ class Settings:
     # Datenbank
     db_url: str = os.environ.get("PT_DB_URL", "sqlite:///plentytour.db")
 
-    # Routing: OSRM-kompatibler Table-Service. Leer => Luftlinien-Schaetzung.
+    # Routing: "osrm" (selbst gehostet) oder "ors" (OpenRouteService).
+    # Leer => Luftlinien-Schaetzung. Die Einstellungen in der Datenbank haben Vorrang.
+    routing_provider: str = os.environ.get(
+        "PT_ROUTING_PROVIDER", "osrm" if os.environ.get("PT_OSRM_URL") else ""
+    )
+    routing_api_key: str = os.environ.get("PT_ROUTING_API_KEY", "")
     osrm_url: str = os.environ.get("PT_OSRM_URL", "").rstrip("/")
     osrm_profile: str = os.environ.get("PT_OSRM_PROFILE", "driving")
     osrm_timeout: float = _env_float("PT_OSRM_TIMEOUT", 20.0)

@@ -57,10 +57,13 @@ def generate_plan(
             .order_by(Appointment.date, Appointment.start_time)
         )
     )
-    travel = TravelProvider(session=session)
+    travel = TravelProvider.from_settings(session, rep)
     planner = RoutePlanner(rep, customers, appointments, travel, options)
     result = planner.plan()
     travel.flush()
+    result.stats["routing"] = travel.mode
+    if travel.last_error:
+        result.stats["routing_error"] = travel.last_error
     if not result.days:
         return None, result
 
@@ -119,6 +122,42 @@ def _trim_history(session: Session, rep_id: int, keep: int) -> None:
     )
     for old in plans[keep:]:
         session.delete(old)
+
+
+def day_geometry(session: Session, day: PlanDay) -> dict:
+    """Strassenverlauf eines Tages - gecacht, sonst beim Routing-Dienst holen."""
+    if day.geometry:
+        return {"coordinates": day.geometry, "source": "route"}
+    points = [(stop.lat, stop.lon) for stop in day.stops if stop.lat is not None]
+    if len(points) < 2:
+        return {"coordinates": [], "source": "none"}
+    rep = ensure_rep(session, day.plan.rep_id)
+    travel = TravelProvider.from_settings(session, rep)
+    line = travel.geometry(points)
+    if not line:
+        # Ohne Routing-Dienst bleibt nur die direkte Verbindung der Stopps
+        return {
+            "coordinates": [[lat, lon] for lat, lon in points],
+            "source": "direct",
+            "message": travel.last_error or "Kein Routing-Dienst konfiguriert",
+        }
+    day.geometry = [[round(lat, 5), round(lon, 5)] for lat, lon in line]
+    session.flush()
+    return {"coordinates": day.geometry, "source": "route"}
+
+
+def routing_status(session: Session, rep=None) -> dict:
+    """Womit gerechnet wird: echter Dienst oder Luftlinien-Schaetzung."""
+    rep = rep or ensure_rep(session)
+    travel = TravelProvider.from_settings(session, rep)
+    configured = travel.service is not None
+    return {
+        "configured": configured,
+        "provider": getattr(travel.service, "name", "none") if configured else "none",
+        "url": getattr(travel.service, "url", "") if configured else "",
+        "mode": travel.mode,
+        "label": "Strassennetz" if configured else "Schaetzung (Luftlinie x Umwegfaktor)",
+    }
 
 
 def latest_plan(session: Session, rep_id: int | None = None) -> Plan | None:
