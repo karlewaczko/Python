@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlentyTour - Routenplanung Aussendienst</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>PlentyTour</h1>
+  <nav>
+    <button class="tab active" data-tab="plan">Tourenplan</button>
+    <button class="tab" data-tab="due">Faellig</button>
+    <button class="tab" data-tab="customers">Kunden</button>
+    <button class="tab" data-tab="settings">Einstellungen</button>
+  </nav>
+  <div id="kpis" class="kpis"></div>
+</header>
+
+<main>
+  <section id="sidebar">
+    <!-- Tourenplan -->
+    <div class="panel active" id="panel-plan">
+      <div class="toolbar">
+        <label>Start <input type="date" id="plan-start"></label>
+        <label>Tage <input type="number" id="plan-days" value="10" min="1" max="60"></label>
+        <label>max. Stopps/Tag <input type="number" id="plan-stops" value="12" min="1" max="30"></label>
+        <label>Gebiet <input type="text" id="plan-territory" placeholder="alle"></label>
+      </div>
+      <div class="toolbar">
+        <button id="btn-plan" class="primary">Route berechnen</button>
+        <a id="link-csv" class="button" href="#" hidden>CSV</a>
+        <a id="link-ics" class="button" href="#" hidden>Kalender</a>
+      </div>
+      <div id="plan-stats" class="stats"></div>
+      <div id="plan-days-list"></div>
+      <details id="unplanned-box" hidden>
+        <summary>Nicht eingeplant (<span id="unplanned-count">0</span>)</summary>
+        <div id="unplanned-list" class="small"></div>
+      </details>
+    </div>
+
+    <!-- Faellige Kunden -->
+    <div class="panel" id="panel-due">
+      <div class="toolbar">
+        <button id="btn-due-reload">Aktualisieren</button>
+        <label>In der Naehe (km) <input type="number" id="near-radius" value="25" min="1" max="200"></label>
+        <button id="btn-near">Kunden in meiner Naehe</button>
+      </div>
+      <div id="due-list"></div>
+    </div>
+
+    <!-- Kunden -->
+    <div class="panel" id="panel-customers">
+      <div class="toolbar">
+        <input type="search" id="cust-search" placeholder="Suche Name / Ort / PLZ">
+        <button id="btn-cust-new" class="primary">Neu</button>
+      </div>
+      <div class="toolbar">
+        <input type="file" id="import-file" accept=".csv,.xlsx,.xlsm">
+        <button id="btn-import">Import</button>
+        <a class="button" href="/api/export/customers.csv">Export</a>
+        <button id="btn-geocode">Geokodieren</button>
+      </div>
+      <div id="cust-list"></div>
+    </div>
+
+    <!-- Einstellungen -->
+    <div class="panel" id="panel-settings">
+      <form id="settings-form" class="form">
+        <h3>Aussendienst</h3>
+        <label>Name <input name="name"></label>
+        <label>Startadresse <input name="start_address" placeholder="Strasse, PLZ Ort"></label>
+        <div class="row">
+          <label>Start lat <input name="start_lat" type="number" step="any"></label>
+          <label>Start lon <input name="start_lon" type="number" step="any"></label>
+        </div>
+        <h3>Arbeitszeiten</h3>
+        <div id="workhours"></div>
+        <div class="row">
+          <label>Pause ab <input name="break_start" placeholder="12:00"></label>
+          <label>Pause (min) <input name="break_minutes" type="number"></label>
+        </div>
+        <div class="row">
+          <label>max. Fahrzeit/Tag (min) <input name="max_drive_minutes_per_day" type="number"></label>
+          <label>max. Arbeitszeit/Tag (min) <input name="max_work_minutes_per_day" type="number"></label>
+        </div>
+        <div class="row">
+          <label>Standard-Besuchsdauer <input name="default_visit_minutes" type="number"></label>
+          <label>Planungshorizont (Tage) <input name="planning_horizon_days" type="number"></label>
+        </div>
+        <h3>Gewichtung</h3>
+        <div class="row">
+          <label>Dringlichkeit <input name="urgency_weight" type="number" step="0.1"></label>
+          <label>Potenzial <input name="potential_weight" type="number" step="0.1"></label>
+          <label>Zu-frueh-Abschlag <input name="earliness_penalty" type="number" step="0.1"></label>
+        </div>
+        <label>Feiertage (YYYY-MM-DD, Komma) <input name="holidays"></label>
+        <button class="primary" type="submit">Speichern</button>
+      </form>
+      <h3>Gebietsoptimierung</h3>
+      <div class="toolbar">
+        <label>Mitarbeiter <input type="number" id="terr-count" value="3" min="1" max="20"></label>
+        <button id="btn-terr">Berechnen</button>
+        <label class="inline"><input type="checkbox" id="terr-apply"> zuweisen</label>
+      </div>
+      <div id="terr-result" class="small"></div>
+      <h3>Demodaten</h3>
+      <button id="btn-demo">Demodaten laden</button>
+    </div>
+  </section>
+
+  <section id="map"></section>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-box">
+    <button class="close" id="modal-close">&times;</button>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

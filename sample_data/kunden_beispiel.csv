@@ -1,0 +1,6 @@
+Kundennummer;Name;Ansprechpartner;Telefon;Strasse;PLZ;Ort;Land;Einstufung;Jahresumsatz;Besuchsintervall;Besuchsdauer;Letzter Besuch;Gebiet;Oeffnungszeiten;lat;lon
+K-1001;Elektro Huber GmbH;Hr. Huber;+43 1 2345678;Hauptstrasse 12;1010;Wien;Oesterreich;A;120000;28;60;01.08.2026;Ost;Mo-Fr 08:00-12:00,13:00-17:00;48.2082;16.3738
+K-1002;Bau Wagner KG;Fr. Wagner;+43 2622 12345;Industriestrasse 4;2700;Wiener Neustadt;Oesterreich;B;45000;42;45;15.07.2026;Ost;Mo-Fr 07:00-15:00;47.8150;16.2500
+K-1003;Gastro Bauer e.U.;Hr. Bauer;+43 316 998877;Bahnhofstrasse 9;8010;Graz;Oesterreich;C;12000;70;30;;Sued;;47.0707;15.4395
+K-1004;Logistik Nord AG;Fr. Berger;+43 732 445566;Feldweg 3;4020;Linz;Oesterreich;A;210000;28;90;20.08.2026;West;Mo-Do 08:00-16:00;48.3069;14.2858
+K-1005;Apotheke Sonne;Hr. Kern;+43 662 111222;Gartengasse 1;5020;Salzburg;Oesterreich;B;38000;42;45;;West;Mo-Fr 08:00-18:00;47.8095;13.0550

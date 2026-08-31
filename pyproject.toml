@@ -1,0 +1,32 @@
+[project]
+name = "plentytour"
+version = "0.1.0"
+description = "Automatischer Vertriebs-Routenplaner (Besuchsfrequenz-Scheduling + Tourenoptimierung)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "sqlalchemy>=2.0",
+    "pydantic>=2.6",
+    "requests>=2.31",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+solver = ["ortools>=9.8"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
+
+[project.scripts]
+plentytour = "plentytour.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["plentytour*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
