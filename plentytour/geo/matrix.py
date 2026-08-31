@@ -1,6 +1,7 @@
 """Fahrzeit-/Distanzmatrix.
 
-Primaerquelle ist ein OSRM-kompatibler Routing-Service (``PT_OSRM_URL``).
+Primaerquelle ist ein OSRM-kompatibler Routing-Service (``PT_OSRM_URL``,
+benoetigt das optionale Paket ``requests``).
 Ohne Service wird auf ein kalibriertes Luftlinienmodell mit Umwegfaktor und
 geschwindigkeitsabhaengigen Klassen zurueckgefallen, damit die Planung auch
 offline funktioniert.
@@ -12,7 +13,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
-import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -183,6 +183,12 @@ class TravelProvider:
         return True
 
     def _fetch_service(self, points: Sequence[Point]) -> list[list[tuple[float, float]]] | None:
+        try:
+            import requests  # optional: nur fuer den Routing-Service noetig
+        except ImportError:
+            self.service_failed = True
+            return None
+
         coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
         url = f"{settings.osrm_url}/table/v1/{settings.osrm_profile}/{coords}"
         try:

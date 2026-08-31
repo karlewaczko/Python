@@ -137,8 +137,8 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="plentytour", description="Vertriebs-Routenplaner")
+def build_parser(prog: str = "plentytour") -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog, description="Vertriebs-Routenplaner")
     parser.add_argument("--db", help="Datenbank-URL (Default: sqlite:///plentytour.db)")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -181,8 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def main(argv: list[str] | None = None, prog: str = "plentytour") -> int:
+    args = build_parser(prog).parse_args(argv)
     if args.db:
         settings.db_url = args.db
     return args.func(args)

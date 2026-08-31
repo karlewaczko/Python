@@ -71,6 +71,37 @@ zeigt das Format), Startadresse unter *Einstellungen* eintragen, *Route berechne
 python -m plentytour.cli import sample_data/kunden_beispiel.csv --geocode
 ```
 
+## Einzeldatei (ohne Projektordner)
+
+`dist/Plentytour.py` enthaelt Programm und Weboberflaeche in einer Datei -
+praktisch, wenn nur ein Skript irgendwo liegen soll (z. B. `C:\YOLO\`).
+
+```bat
+curl -L -o C:\YOLO\Plentytour.py https://raw.githubusercontent.com/karlewaczko/Python/claude/portatour-tool-nachbau-g7v7yq/dist/Plentytour.py
+
+pip install fastapi uvicorn sqlalchemy python-multipart openpyxl requests
+
+python C:\YOLO\Plentytour.py                 REM Oberflaeche, oeffnet den Browser
+python C:\YOLO\Plentytour.py demo            REM 90 Demokunden anlegen
+python C:\YOLO\Plentytour.py plan --days 10  REM Plan in der Konsole
+python C:\YOLO\Plentytour.py --help
+```
+
+Die Datenbank `plentytour.db` legt die Datei neben sich selbst an, egal aus
+welchem Ordner sie gestartet wird. Ohne Argumente startet sie den Webserver und
+oeffnet den Browser - ein Doppelklick genuegt also auch.
+
+Von den Paketen sind nur `fastapi`, `uvicorn`, `sqlalchemy` und
+`python-multipart` zwingend; `openpyxl` braucht der Excel-Import, `requests`
+das Geocoding und der OSRM-Anschluss. Fehlt etwas, sagt die Datei beim Start,
+was zu installieren ist.
+
+Nach Aenderungen am Paket neu bauen:
+
+```bash
+python tools/build_single_file.py
+```
+
 ## Funktionsumfang
 
 | Portatour-Funktion | in PlentyTour | wo |

@@ -1,11 +1,14 @@
-"""Adress-Geocoding ueber einen Nominatim-kompatiblen Dienst (mit Cache)."""
+"""Adress-Geocoding ueber einen Nominatim-kompatiblen Dienst (mit Cache).
+
+Benoetigt das optionale Paket ``requests``; fehlt es, bleiben Adressen
+ungeokodiert statt dass der Import fehlschlaegt.
+"""
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
 
-import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -54,6 +57,11 @@ class Geocoder:
 
     # -------------------------------------------------------------- interna
     def _request(self, query: str) -> GeoResult:
+        try:
+            import requests  # optional: nur fuer das Geocoding noetig
+        except ImportError:
+            return None, None, ""
+
         wait = settings.geocode_min_interval - (time.monotonic() - self._last_call)
         if wait > 0:
             time.sleep(wait)

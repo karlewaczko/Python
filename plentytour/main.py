@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,7 +14,8 @@ from .api import router
 from .db import init_db
 
 BASE_DIR = Path(__file__).parent
-WEB_DIR = BASE_DIR / "web"
+# PT_WEB_DIR erlaubt es der Einzeldatei-Ausgabe, die entpackten Assets zu nutzen.
+WEB_DIR = Path(os.environ.get("PT_WEB_DIR") or (BASE_DIR / "web"))
 
 
 def create_app() -> FastAPI:
